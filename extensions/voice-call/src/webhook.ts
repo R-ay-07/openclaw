@@ -15,6 +15,7 @@ import type { TwilioProvider } from "./providers/twilio.js";
 import type { NormalizedEvent, WebhookContext } from "./types.js";
 import { MediaStreamHandler } from "./media-stream.js";
 import { OpenAIRealtimeSTTProvider } from "./providers/stt-openai-realtime.js";
+import { SilenceFiller } from "./silence-filler.js";
 
 const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
 
@@ -31,6 +32,12 @@ export class VoiceCallWebhookServer {
 
   /** Media stream handler for bidirectional audio (when streaming enabled) */
   private mediaStreamHandler: MediaStreamHandler | null = null;
+
+  /** Silence filler — plays ambient SFX while agent is working */
+  private silenceFiller: SilenceFiller | null = null;
+
+  /** Maps callSid → streamSid for silence filler routing */
+  private callStreamSids = new Map<string, string>();
 
   constructor(
     config: VoiceCallConfig,
@@ -130,6 +137,9 @@ export class VoiceCallWebhookServer {
         if (this.provider.name === "twilio") {
           (this.provider as TwilioProvider).clearTtsQueue(providerCallId);
         }
+        // Stop filler on barge-in
+        const streamSid = this.callStreamSids.get(providerCallId);
+        if (streamSid) this.silenceFiller?.stop(streamSid);
       },
       onPartialTranscript: (callId, partial) => {
         console.log(`[voice-call] Partial for ${callId}: ${partial}`);
@@ -140,6 +150,8 @@ export class VoiceCallWebhookServer {
         if (this.provider.name === "twilio") {
           (this.provider as TwilioProvider).registerCallStream(callId, streamSid);
         }
+        // Track for silence filler
+        this.callStreamSids.set(callId, streamSid);
 
         // Speak initial message if one was provided when call was initiated
         // Use setTimeout to allow stream setup to complete
@@ -154,10 +166,19 @@ export class VoiceCallWebhookServer {
         if (this.provider.name === "twilio") {
           (this.provider as TwilioProvider).unregisterCallStream(callId);
         }
+        // Clean up silence filler
+        const streamSid = this.callStreamSids.get(callId);
+        if (streamSid) this.silenceFiller?.stop(streamSid);
+        this.callStreamSids.delete(callId);
       },
     };
 
     this.mediaStreamHandler = new MediaStreamHandler(streamConfig);
+    this.silenceFiller = new SilenceFiller(this.mediaStreamHandler, {
+      thresholdMs: this.config.silenceFiller?.thresholdMs,
+      sfxSet: this.config.silenceFiller?.sfxSet as "typing" | "processing" | undefined,
+      enabled: this.config.silenceFiller?.enabled,
+    });
     console.log("[voice-call] Media streaming initialized");
   }
 
@@ -335,6 +356,12 @@ export class VoiceCallWebhookServer {
       return;
     }
 
+    // Start silence filler while waiting for the LLM / tool calls
+    const streamSid = call.providerCallId
+      ? this.callStreamSids.get(call.providerCallId)
+      : undefined;
+    if (streamSid) this.silenceFiller?.start(streamSid);
+
     try {
       const { generateVoiceResponse } = await import("./response-generator.js");
 
@@ -347,6 +374,9 @@ export class VoiceCallWebhookServer {
         userMessage,
       });
 
+      // Stop filler before speaking the response
+      if (streamSid) this.silenceFiller?.stop(streamSid);
+
       if (result.error) {
         console.error(`[voice-call] Response generation error: ${result.error}`);
         return;
@@ -355,8 +385,13 @@ export class VoiceCallWebhookServer {
       if (result.text) {
         console.log(`[voice-call] AI response: "${result.text}"`);
         await this.manager.speak(callId, result.text);
+
+        // Restart filler after speaking (in case next turn also needs tools)
+        if (streamSid) this.silenceFiller?.start(streamSid);
       }
     } catch (err) {
+      // Stop filler on error too
+      if (streamSid) this.silenceFiller?.stop(streamSid);
       console.error(`[voice-call] Auto-response error:`, err);
     }
   }
