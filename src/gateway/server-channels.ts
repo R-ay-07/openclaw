@@ -4,6 +4,7 @@ import type { createSubsystemLogger } from "../logging/subsystem.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
+import { computeBackoff, sleepWithAbort } from "../infra/backoff.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import { resetDirectoryCache } from "../infra/outbound/target-resolver.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
@@ -19,6 +20,7 @@ type ChannelRuntimeStore = {
   aborts: Map<string, AbortController>;
   tasks: Map<string, Promise<unknown>>;
   runtimes: Map<string, ChannelAccountSnapshot>;
+  restartAttempts: Map<string, number>;
 };
 
 function createRuntimeStore(): ChannelRuntimeStore {
@@ -26,6 +28,7 @@ function createRuntimeStore(): ChannelRuntimeStore {
     aborts: new Map(),
     tasks: new Map(),
     runtimes: new Map(),
+    restartAttempts: new Map(),
   };
 }
 
@@ -51,6 +54,16 @@ type ChannelManagerOptions = {
   channelLogs: Record<ChannelId, SubsystemLogger>;
   channelRuntimeEnvs: Record<ChannelId, RuntimeEnv>;
 };
+
+const CHANNEL_RESTART_POLICY = {
+  initialMs: 2000,
+  maxMs: 30_000,
+  factor: 1.8,
+  jitter: 0.25,
+};
+
+// Reset backoff after the channel has stayed up long enough to be considered recovered.
+const CHANNEL_RESTART_SUCCESS_UPTIME_MS = 10_000;
 
 export type ChannelManager = {
   getRuntimeSnapshot: () => ChannelRuntimeSnapshot;
@@ -117,6 +130,8 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
           ? plugin.config.isEnabled(account, cfg)
           : isAccountEnabled(account);
         if (!enabled) {
+          store.aborts.delete(id);
+          store.restartAttempts.delete(id);
           setRuntime(channelId, id, {
             accountId: id,
             running: false,
@@ -130,6 +145,8 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
           configured = await plugin.config.isConfigured(account, cfg);
         }
         if (!configured) {
+          store.aborts.delete(id);
+          store.restartAttempts.delete(id);
           setRuntime(channelId, id, {
             accountId: id,
             running: false,
@@ -148,6 +165,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
         });
 
         const log = channelLogs[channelId];
+        const startedAt = Date.now();
         const task = startAccount({
           cfg,
           accountId: id,
@@ -165,13 +183,62 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             log.error?.(`[${id}] channel exited: ${message}`);
           })
           .finally(() => {
-            store.aborts.delete(id);
             store.tasks.delete(id);
             setRuntime(channelId, id, {
               accountId: id,
               running: false,
               lastStopAt: Date.now(),
             });
+
+            if (abort.signal.aborted) {
+              if (store.aborts.get(id) === abort) {
+                store.aborts.delete(id);
+              }
+              store.restartAttempts.delete(id);
+              return;
+            }
+
+            if (Date.now() - startedAt >= CHANNEL_RESTART_SUCCESS_UPTIME_MS) {
+              store.restartAttempts.delete(id);
+            }
+            const attempt = (store.restartAttempts.get(id) ?? 0) + 1;
+            store.restartAttempts.set(id, attempt);
+            const delayMs = computeBackoff(CHANNEL_RESTART_POLICY, attempt);
+            log.warn?.(
+              `[${id}] channel exited unexpectedly; restarting in ${delayMs}ms (attempt ${attempt})`,
+            );
+
+            void (async () => {
+              try {
+                await sleepWithAbort(delayMs, abort.signal);
+              } catch (err) {
+                if (abort.signal.aborted) {
+                  if (store.aborts.get(id) === abort) {
+                    store.aborts.delete(id);
+                  }
+                  return;
+                }
+                log.error?.(`[${id}] restart wait failed: ${formatErrorMessage(err)}`);
+                return;
+              }
+
+              if (abort.signal.aborted) {
+                if (store.aborts.get(id) === abort) {
+                  store.aborts.delete(id);
+                }
+                return;
+              }
+              if (store.aborts.get(id) !== abort) {
+                return;
+              }
+
+              store.aborts.delete(id);
+              try {
+                await startChannel(channelId, id);
+              } catch (err) {
+                log.error?.(`[${id}] restart failed: ${formatErrorMessage(err)}`);
+              }
+            })();
           });
         store.tasks.set(id, tracked);
       }),
@@ -224,6 +291,7 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
         }
         store.aborts.delete(id);
         store.tasks.delete(id);
+        store.restartAttempts.delete(id);
         setRuntime(channelId, id, {
           accountId: id,
           running: false,
