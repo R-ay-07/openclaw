@@ -9,7 +9,7 @@ export type TelegramDraftStream = {
   flush: () => Promise<void>;
   messageId: () => number | undefined;
   clear: () => Promise<void>;
-  stop: () => void;
+  stop: () => Promise<void>;
   /** Reset internal state so the next update creates a new message instead of editing. */
   forceNewMessage: () => void;
 };
@@ -21,6 +21,8 @@ export function createTelegramDraftStream(params: {
   thread?: TelegramThreadSpec | null;
   replyToMessageId?: number;
   throttleMs?: number;
+  /** Minimum chars before sending first message (debounce for push notifications) */
+  minInitialChars?: number;
   log?: (message: string) => void;
   warn?: (message: string) => void;
 }): TelegramDraftStream {
@@ -29,6 +31,7 @@ export function createTelegramDraftStream(params: {
     TELEGRAM_STREAM_MAX_CHARS,
   );
   const throttleMs = Math.max(250, params.throttleMs ?? DEFAULT_THROTTLE_MS);
+  const minInitialChars = params.minInitialChars;
   const chatId = params.chatId;
   const threadParams = buildTelegramThreadParams(params.thread);
   const replyParams =
@@ -40,17 +43,19 @@ export function createTelegramDraftStream(params: {
   let lastSentText = "";
   let lastSentAt = 0;
   let pendingText = "";
-  let inFlightPromise: Promise<void> | undefined;
+  let inFlightPromise: Promise<boolean> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let isFinal = false;
 
-  const sendOrEditStreamMessage = async (text: string) => {
-    if (stopped) {
-      return;
+  const sendOrEditStreamMessage = async (text: string): Promise<boolean> => {
+    // Allow final flush even if stopped (e.g., after clear())
+    if (stopped && !isFinal) {
+      return false;
     }
     const trimmed = text.trimEnd();
     if (!trimmed) {
-      return;
+      return false;
     }
     if (trimmed.length > maxChars) {
       // Telegram text messages/edits cap at 4096 chars.
@@ -59,31 +64,43 @@ export function createTelegramDraftStream(params: {
       params.warn?.(
         `telegram stream preview stopped (text length ${trimmed.length} > ${maxChars})`,
       );
-      return;
+      return false;
     }
     if (trimmed === lastSentText) {
-      return;
+      return true; // Already sent this exact text
     }
+
+    // Debounce logic for first message only
+    // Only send when we have enough chars for a meaningful push notification
+    // OR when streaming is done (isFinal, checked above)
+    if (typeof streamMessageId !== "number" && minInitialChars != null && !isFinal) {
+      if (trimmed.length < minInitialChars) {
+        return false;
+      }
+    }
+
     lastSentText = trimmed;
     lastSentAt = Date.now();
     try {
       if (typeof streamMessageId === "number") {
         await params.api.editMessageText(chatId, streamMessageId, trimmed);
-        return;
+        return true;
       }
       const sent = await params.api.sendMessage(chatId, trimmed, replyParams);
       const sentMessageId = sent?.message_id;
       if (typeof sentMessageId !== "number" || !Number.isFinite(sentMessageId)) {
         stopped = true;
         params.warn?.("telegram stream preview stopped (missing message id from sendMessage)");
-        return;
+        return false;
       }
       streamMessageId = Math.trunc(sentMessageId);
+      return true;
     } catch (err) {
       stopped = true;
       params.warn?.(
         `telegram stream preview failed: ${err instanceof Error ? err.message : String(err)}`,
       );
+      return false;
     }
   };
 
@@ -92,7 +109,8 @@ export function createTelegramDraftStream(params: {
       clearTimeout(timer);
       timer = undefined;
     }
-    while (!stopped) {
+    // Allow one final send even if stopped (for isFinal case)
+    while (!stopped || (isFinal && pendingText.trim())) {
       if (inFlightPromise) {
         await inFlightPromise;
         continue;
@@ -103,14 +121,19 @@ export function createTelegramDraftStream(params: {
         pendingText = "";
         return;
       }
-      pendingText = "";
+      pendingText = ""; // Clear before sending
       const current = sendOrEditStreamMessage(text).finally(() => {
         if (inFlightPromise === current) {
           inFlightPromise = undefined;
         }
       });
       inFlightPromise = current;
-      await current;
+      const sent = await current;
+      if (!sent) {
+        // Debounce rejected, restore pendingText and wait for next trigger
+        pendingText = text;
+        return;
+      }
       if (!pendingText) {
         return;
       }
@@ -152,10 +175,11 @@ export function createTelegramDraftStream(params: {
   };
 
   const update = (text: string) => {
-    if (stopped) {
+    if (stopped || isFinal) {
       return;
     }
     pendingText = text;
+
     if (inFlightPromise) {
       schedule();
       return;
@@ -167,13 +191,14 @@ export function createTelegramDraftStream(params: {
     schedule();
   };
 
-  const stop = () => {
-    stopped = true;
-    pendingText = "";
+  const stop = async (): Promise<void> => {
+    isFinal = true;
     if (timer) {
       clearTimeout(timer);
       timer = undefined;
     }
+    // Flush any pending content before returning
+    await flush();
   };
 
   const forceNewMessage = () => {
