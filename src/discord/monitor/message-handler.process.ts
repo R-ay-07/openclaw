@@ -8,6 +8,7 @@ import { formatInboundEnvelope, resolveEnvelopeFormatOptions } from "../../auto-
 import {
   buildPendingHistoryContextFromMap,
   clearHistoryEntriesIfEnabled,
+  type HistoryEntry,
 } from "../../auto-reply/reply/history.js";
 import { finalizeInboundContext } from "../../auto-reply/reply/inbound-context.js";
 import { createReplyDispatcherWithTyping } from "../../auto-reply/reply/reply-dispatcher.js";
@@ -39,7 +40,13 @@ import { deliverDiscordReply } from "./reply-delivery.js";
 import { resolveDiscordAutoThreadReplyPlan, resolveDiscordThreadStarter } from "./threading.js";
 import { sendTyping } from "./typing.js";
 
-export async function processDiscordMessage(ctx: DiscordMessagePreflightContext) {
+export async function processDiscordMessage(
+  ctx: DiscordMessagePreflightContext,
+  opts?: {
+    guildHistory?: HistoryEntry[];
+    suppressGuildHistoryClear?: boolean;
+  },
+) {
   const {
     cfg,
     discordConfig,
@@ -182,9 +189,10 @@ export async function processDiscordMessage(ctx: DiscordMessagePreflightContext)
   });
   const shouldIncludeChannelHistory =
     !isDirectMessage && !(isGuildMessage && channelConfig?.autoThread && !threadChannel);
+  const guildHistoryEntries = opts?.guildHistory ?? (guildHistories.get(messageChannelId) ?? []);
   if (shouldIncludeChannelHistory) {
     combinedBody = buildPendingHistoryContextFromMap({
-      historyMap: guildHistories,
+      historyMap: new Map([[messageChannelId, guildHistoryEntries]]),
       historyKey: messageChannelId,
       limit: historyLimit,
       currentMessage: combinedBody,
@@ -271,7 +279,7 @@ export async function processDiscordMessage(ctx: DiscordMessagePreflightContext)
 
   const inboundHistory =
     shouldIncludeChannelHistory && historyLimit > 0
-      ? (guildHistories.get(messageChannelId) ?? []).map((entry) => ({
+      ? guildHistoryEntries.map((entry) => ({
           sender: entry.sender,
           body: entry.body,
           timestamp: entry.timestamp,
@@ -411,7 +419,7 @@ export async function processDiscordMessage(ctx: DiscordMessagePreflightContext)
   });
   markDispatchIdle();
   if (!queuedFinal) {
-    if (isGuildMessage) {
+    if (isGuildMessage && !(opts?.suppressGuildHistoryClear ?? false)) {
       clearHistoryEntriesIfEnabled({
         historyMap: guildHistories,
         historyKey: messageChannelId,
@@ -444,7 +452,7 @@ export async function processDiscordMessage(ctx: DiscordMessagePreflightContext)
       });
     },
   });
-  if (isGuildMessage) {
+  if (isGuildMessage && !(opts?.suppressGuildHistoryClear ?? false)) {
     clearHistoryEntriesIfEnabled({
       historyMap: guildHistories,
       historyKey: messageChannelId,
