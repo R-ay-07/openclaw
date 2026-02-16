@@ -287,7 +287,11 @@ function retryDeferredCompletedAnnounces(excludeRunId?: string) {
     if (suppressAnnounceForSteerRestart(entry)) {
       continue;
     }
-    resumedRuns.delete(runId);
+    // BUGFIX: Don't delete from resumedRuns here - this bypasses the duplicate
+    // prevention check in resumeSubagentRun(), causing infinite retry loops when
+    // announces are repeatedly deferred. The resumedRuns Set should only be cleared
+    // by finalizeSubagentCleanup() when cleanup genuinely needs retry (!didAnnounce).
+    // See: https://github.com/openclaw/openclaw/issues/18150
     resumeSubagentRun(runId);
   }
 }
