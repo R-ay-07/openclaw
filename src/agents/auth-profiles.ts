@@ -35,6 +35,7 @@ export {
   clearAuthProfileCooldown,
   getSoonestCooldownExpiry,
   isProfileInCooldown,
+  isProfileInCooldownForModel,
   markAuthProfileCooldown,
   markAuthProfileFailure,
   markAuthProfileUsed,
