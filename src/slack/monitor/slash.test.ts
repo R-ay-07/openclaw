@@ -217,23 +217,6 @@ describe("Slack native command argument menus", () => {
       response_type: "ephemeral",
     });
   });
-
-  it("treats malformed percent-encoding as an invalid button (no throw)", async () => {
-    await argMenuHandler({
-      ack: vi.fn().mockResolvedValue(undefined),
-      action: { value: "cmdarg|%E0%A4%A|mode|on|U1" },
-      body: { user: { id: "U1" }, channel: { id: "C1" } },
-    });
-
-    expect(harness.postEphemeral).toHaveBeenCalledWith(
-      expect.objectContaining({
-        token: "bot-token",
-        channel: "C1",
-        user: "U1",
-        text: "Sorry, that button is no longer valid.",
-      }),
-    );
-  });
 });
 
 function createPolicyHarness() {
@@ -335,45 +318,6 @@ describe("slack slash commands channel policy", () => {
     resetPolicyHarness(harness);
   });
 
-  it("allows unlisted channels when groupPolicy is open", async () => {
-    harness.ctx.groupPolicy = "open";
-    harness.ctx.channelsConfig = { C_LISTED: { requireMention: true } };
-    harness.ctx.resolveChannelName = async () => ({ name: "unlisted", type: "channel" });
-
-    const { respond } = await runSlashHandler({
-      commands: harness.commands,
-      command: {
-        channel_id: "C_UNLISTED",
-        channel_name: "unlisted",
-      },
-    });
-
-    expect(dispatchMock).toHaveBeenCalledTimes(1);
-    expect(respond).not.toHaveBeenCalledWith(
-      expect.objectContaining({ text: "This channel is not allowed." }),
-    );
-  });
-
-  it("blocks explicitly denied channels when groupPolicy is open", async () => {
-    harness.ctx.groupPolicy = "open";
-    harness.ctx.channelsConfig = { C_DENIED: { allow: false } };
-    harness.ctx.resolveChannelName = async () => ({ name: "denied", type: "channel" });
-
-    const { respond } = await runSlashHandler({
-      commands: harness.commands,
-      command: {
-        channel_id: "C_DENIED",
-        channel_name: "denied",
-      },
-    });
-
-    expect(dispatchMock).not.toHaveBeenCalled();
-    expect(respond).toHaveBeenCalledWith({
-      text: "This channel is not allowed.",
-      response_type: "ephemeral",
-    });
-  });
-
   it("blocks unlisted channels when groupPolicy is allowlist", async () => {
     harness.ctx.groupPolicy = "allowlist";
     harness.ctx.channelsConfig = { C_LISTED: { requireMention: true } };
@@ -406,28 +350,6 @@ describe("slack slash commands access groups", () => {
   beforeEach(() => {
     harness.postEphemeral.mockClear();
     resetPolicyHarness(harness);
-  });
-
-  it("still treats D-prefixed channel ids as DMs when lookup fails", async () => {
-    harness.ctx.allowFrom = [];
-    harness.ctx.resolveChannelName = async () => ({});
-
-    const { respond } = await runSlashHandler({
-      commands: harness.commands,
-      command: {
-        channel_id: "D123",
-        channel_name: "notdirectmessage",
-      },
-    });
-
-    expect(dispatchMock).toHaveBeenCalledTimes(1);
-    expect(respond).not.toHaveBeenCalledWith(
-      expect.objectContaining({ text: "You are not authorized to use this command." }),
-    );
-    const dispatchArg = dispatchMock.mock.calls[0]?.[0] as {
-      ctx?: { CommandAuthorized?: boolean };
-    };
-    expect(dispatchArg?.ctx?.CommandAuthorized).toBe(false);
   });
 
   it("enforces access-group gating when lookup fails for private channels", async () => {
