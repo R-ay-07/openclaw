@@ -18,6 +18,7 @@ import {
 } from "../skill-commands.js";
 import { getAbortMemory } from "./abort.js";
 import { buildStatusReply, handleCommands } from "./commands.js";
+import { checkActiveDialog } from "./dialog-intercept.js";
 import { isDirectiveOnly } from "./directive-handling.js";
 import { extractInlineSimpleCommand } from "./reply-inline.js";
 
@@ -161,6 +162,17 @@ export async function handleInlineActions(params: {
 
   let directives = initialDirectives;
   let cleanedBody = initialCleanedBody;
+
+  // Check for active dialog before any other processing
+  const dialogCheck = await checkActiveDialog({
+    sessionKey,
+    sessionEntry,
+    cleanedBody,
+  });
+  if (dialogCheck) {
+    typing.cleanup();
+    return { kind: "reply", reply: dialogCheck.reply };
+  }
 
   const slashCommandName = resolveSlashCommandName(command.commandBodyNormalized);
   const shouldLoadSkillCommands =
