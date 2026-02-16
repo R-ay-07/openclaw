@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 describe("loadPluginManifestRegistry", () => {
-  it("emits duplicate warning for truly distinct plugins with same id", () => {
+  it("suppresses duplicate warning when higher-precedence origin overrides lower-precedence", () => {
     const dirA = makeTempDir();
     const dirB = makeTempDir();
     const manifest = { id: "test-plugin", configSchema: { type: "object" } };
@@ -64,6 +64,45 @@ describe("loadPluginManifestRegistry", () => {
     const duplicateWarnings = registry.diagnostics.filter(
       (d) => d.level === "warn" && d.message?.includes("duplicate plugin id"),
     );
+    // No warning when global origin overrides bundled origin (expected override behavior)
+    expect(duplicateWarnings.length).toBe(0);
+    // Both records are preserved for loader to handle precedence
+    expect(registry.plugins.length).toBe(2);
+    const origins = registry.plugins.map((p) => p.origin).toSorted();
+    expect(origins).toEqual(["bundled", "global"]);
+  });
+
+  it("emits duplicate warning for truly distinct plugins with same id and same precedence", () => {
+    const dirA = makeTempDir();
+    const dirB = makeTempDir();
+    const manifest = { id: "conflict-plugin", configSchema: { type: "object" } };
+    writeManifest(dirA, manifest);
+    writeManifest(dirB, manifest);
+
+    const candidates: PluginCandidate[] = [
+      {
+        idHint: "conflict-plugin",
+        source: path.join(dirA, "index.ts"),
+        rootDir: dirA,
+        origin: "global",
+      },
+      {
+        idHint: "conflict-plugin",
+        source: path.join(dirB, "index.ts"),
+        rootDir: dirB,
+        origin: "global",
+      },
+    ];
+
+    const registry = loadPluginManifestRegistry({
+      candidates,
+      cache: false,
+    });
+
+    const duplicateWarnings = registry.diagnostics.filter(
+      (d) => d.level === "warn" && d.message?.includes("duplicate plugin id"),
+    );
+    // Warning when same precedence level conflicts (both are global)
     expect(duplicateWarnings.length).toBe(1);
   });
 

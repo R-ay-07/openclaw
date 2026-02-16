@@ -229,12 +229,23 @@ export function loadPluginManifestRegistry(params: {
         }
         continue;
       }
-      diagnostics.push({
-        level: "warn",
-        pluginId: manifest.id,
-        source: candidate.source,
-        message: `duplicate plugin id detected; later plugin may be overridden (${candidate.source})`,
-      });
+      // When different physical directories share the same plugin ID, check precedence.
+      // Only warn if both have the same precedence level (indicating a real conflict).
+      // Different precedence levels represent intentional overrides (e.g. workspace overriding bundled).
+      const candidateRank = PLUGIN_ORIGIN_RANK[candidate.origin];
+      const existingRank = PLUGIN_ORIGIN_RANK[existing.candidate.origin];
+      const samePrecedence = candidateRank === existingRank;
+      if (samePrecedence) {
+        // Same precedence level from different locations: warn about potential conflict.
+        diagnostics.push({
+          level: "warn",
+          pluginId: manifest.id,
+          source: candidate.source,
+          message: `duplicate plugin id detected; later plugin may be overridden (${candidate.source})`,
+        });
+      }
+      // Note: We don't replace records here; loader will handle precedence later.
+      // This allows loader to see all candidates and create disabled records for overridden plugins.
     } else {
       seenIds.set(manifest.id, { candidate, recordIndex: records.length });
     }
