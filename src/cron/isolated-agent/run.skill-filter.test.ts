@@ -92,6 +92,7 @@ vi.mock("../../agents/cli-session.js", () => ({
 vi.mock("../../auto-reply/thinking.js", () => ({
   normalizeThinkLevel: vi.fn().mockReturnValue(undefined),
   normalizeVerboseLevel: vi.fn().mockReturnValue("off"),
+  resolveMaxThinkLevel: vi.fn().mockImplementation((level: unknown) => level),
   supportsXHighThinking: vi.fn().mockReturnValue(false),
 }));
 

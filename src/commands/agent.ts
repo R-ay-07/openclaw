@@ -495,7 +495,7 @@ export async function agentCommand(
         catalog: catalogForThinking,
       });
     }
-    resolvedThinkLevel = resolveMaxThinkLevel(resolvedThinkLevel, provider, model);
+    resolvedThinkLevel = resolveMaxThinkLevel(resolvedThinkLevel, provider, model) ?? "off";
     if (resolvedThinkLevel === "xhigh" && !supportsXHighThinking(provider, model)) {
       const explicitThink = Boolean(thinkOnce || thinkOverride);
       if (explicitThink) {
