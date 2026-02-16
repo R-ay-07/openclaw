@@ -193,6 +193,40 @@ export function resolveAgentWorkspaceDir(cfg: OpenClawConfig, agentId: string) {
   return path.join(stateDir, `workspace-${id}`);
 }
 
+/**
+ * Resolve the effective `subagents.allowAgents` for a given agent.
+ *
+ * When the field is **undefined** (not explicitly configured), all agents from
+ * `agents.list` are implicitly allowed.  This avoids a common footgun where
+ * users add agents to `agents.list` but forget to also populate
+ * `subagents.allowAgents`, causing `agents_list` and `sessions_spawn` to
+ * report "allowed: none".
+ *
+ * When the field is **explicitly set** (even to `[]`), the explicit value is
+ * honoured — this preserves the ability to lock down cross-agent spawning.
+ *
+ * See: https://github.com/openclaw/openclaw/issues/17330
+ */
+export function resolveEffectiveAllowAgents(
+  cfg: OpenClawConfig,
+  requesterAgentId: string,
+): { allowAgents: string[]; implicit: boolean } {
+  const agentCfg = resolveAgentConfig(cfg, requesterAgentId);
+  const explicit = agentCfg?.subagents?.allowAgents;
+  if (explicit !== undefined) {
+    return { allowAgents: explicit, implicit: false };
+  }
+  // Implicit: allow all agents from agents.list when allowAgents is unset.
+  const configuredAgents = Array.isArray(cfg.agents?.list) ? cfg.agents.list : [];
+  if (configuredAgents.length > 0) {
+    return {
+      allowAgents: configuredAgents.map((entry) => normalizeAgentId(entry.id)),
+      implicit: true,
+    };
+  }
+  return { allowAgents: [], implicit: false };
+}
+
 export function resolveAgentDir(cfg: OpenClawConfig, agentId: string) {
   const id = normalizeAgentId(agentId);
   const configured = resolveAgentConfig(cfg, id)?.agentDir?.trim();
