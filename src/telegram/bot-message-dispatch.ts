@@ -301,7 +301,12 @@ export const dispatchTelegramMessage = async ({
                 | undefined
             )?.buttons;
             let draftStoppedForPreviewEdit = false;
-            if (!hasMedia && payload.text && !payload.isError && typeof previewMessageId === "number") {
+            if (
+              !hasMedia &&
+              payload.text &&
+              !payload.isError &&
+              typeof previewMessageId === "number"
+            ) {
               const canFinalizeViaPreviewEdit = payload.text.length <= draftMaxChars;
               if (canFinalizeViaPreviewEdit) {
                 // Skip the final edit entirely when the draft already matches the final text
