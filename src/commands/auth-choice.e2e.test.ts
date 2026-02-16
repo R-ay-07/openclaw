@@ -56,6 +56,7 @@ describe("applyAuthChoice", () => {
     "CLOUDFLARE_AI_GATEWAY_API_KEY",
     "SSH_TTY",
     "CHUTES_CLIENT_ID",
+    "AIMLAPI_API_KEY",
   ]);
   async function setupTempState() {
     const env = await setupAuthTestEnv("openclaw-auth-");
@@ -544,6 +545,126 @@ describe("applyAuthChoice", () => {
     });
   });
 
+  it("uses existing AIMLAPI_API_KEY when selecting aimlapi-api-key", async () => {
+    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-"));
+    process.env.OPENCLAW_STATE_DIR = tempStateDir;
+    process.env.OPENCLAW_AGENT_DIR = path.join(tempStateDir, "agent");
+    process.env.PI_CODING_AGENT_DIR = process.env.OPENCLAW_AGENT_DIR;
+    process.env.AIMLAPI_API_KEY = "aimlapi-test-key";
+
+    const text = vi.fn();
+    const select: WizardPrompter["select"] = vi.fn(
+      async (params) => params.options[0]?.value as never,
+    );
+    const multiselect: WizardPrompter["multiselect"] = vi.fn(async () => []);
+    const confirm = vi.fn(async () => true);
+    const prompter: WizardPrompter = {
+      intro: vi.fn(noopAsync),
+      outro: vi.fn(noopAsync),
+      note: vi.fn(noopAsync),
+      select,
+      multiselect,
+      text,
+      confirm,
+      progress: vi.fn(() => ({ update: noop, stop: noop })),
+    };
+    const runtime: RuntimeEnv = {
+      log: vi.fn(),
+      error: vi.fn(),
+      exit: vi.fn((code: number) => {
+        throw new Error(`exit:${code}`);
+      }),
+    };
+
+    const result = await applyAuthChoice({
+      authChoice: "aimlapi-api-key",
+      config: {},
+      prompter,
+      runtime,
+      setDefaultModel: true,
+    });
+
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("AI/ML API key"),
+      }),
+    );
+    expect(text).not.toHaveBeenCalled();
+    expect(result.config.auth?.profiles?.["aimlapi:default"]).toMatchObject({
+      provider: "aimlapi",
+      mode: "api_key",
+    });
+    expect(result.config.agents?.defaults?.model?.primary).toBe(
+      "aimlapi/openai/gpt-5-nano-2025-08-07",
+    );
+
+    const authProfilePath = authProfilePathFor(requireAgentDir());
+    const raw = await fs.readFile(authProfilePath, "utf8");
+    const parsed = JSON.parse(raw) as {
+      profiles?: Record<string, { key?: string }>;
+    };
+    expect(parsed.profiles?.["aimlapi:default"]?.key).toBe("aimlapi-test-key");
+
+    delete process.env.AIMLAPI_API_KEY;
+  });
+
+  it("prompts and writes AIMLAPI API key when no env var is set", async () => {
+    tempStateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-"));
+    process.env.OPENCLAW_STATE_DIR = tempStateDir;
+    process.env.OPENCLAW_AGENT_DIR = path.join(tempStateDir, "agent");
+    process.env.PI_CODING_AGENT_DIR = process.env.OPENCLAW_AGENT_DIR;
+    delete process.env.AIMLAPI_API_KEY;
+
+    const text = vi.fn().mockResolvedValue("sk-aimlapi-test");
+    const select: WizardPrompter["select"] = vi.fn(
+      async (params) => params.options[0]?.value as never,
+    );
+    const multiselect: WizardPrompter["multiselect"] = vi.fn(async () => []);
+    const confirm = vi.fn(async () => false);
+    const prompter: WizardPrompter = {
+      intro: vi.fn(noopAsync),
+      outro: vi.fn(noopAsync),
+      note: vi.fn(noopAsync),
+      select,
+      multiselect,
+      text,
+      confirm,
+      progress: vi.fn(() => ({ update: noop, stop: noop })),
+    };
+    const runtime: RuntimeEnv = {
+      log: vi.fn(),
+      error: vi.fn(),
+      exit: vi.fn((code: number) => {
+        throw new Error(`exit:${code}`);
+      }),
+    };
+
+    const result = await applyAuthChoice({
+      authChoice: "aimlapi-api-key",
+      config: {},
+      prompter,
+      runtime,
+      setDefaultModel: true,
+    });
+
+    expect(text).toHaveBeenCalledWith(expect.objectContaining({ message: "Enter AI/ML API key" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(result.config.auth?.profiles?.["aimlapi:default"]).toMatchObject({
+      provider: "aimlapi",
+      mode: "api_key",
+    });
+    expect(result.config.agents?.defaults?.model?.primary).toBe(
+      "aimlapi/openai/gpt-5-nano-2025-08-07",
+    );
+
+    const authProfilePath = authProfilePathFor(requireAgentDir());
+    const raw = await fs.readFile(authProfilePath, "utf8");
+    const parsed = JSON.parse(raw) as {
+      profiles?: Record<string, { key?: string }>;
+    };
+    expect(parsed.profiles?.["aimlapi:default"]?.key).toBe("sk-aimlapi-test");
+  });
+
   it("uses existing AI_GATEWAY_API_KEY when selecting ai-gateway-api-key", async () => {
     await setupTempState();
     process.env.AI_GATEWAY_API_KEY = "gateway-test-key";
@@ -846,6 +967,10 @@ describe("resolvePreferredProviderForAuthChoice", () => {
 
   it("maps qwen-portal to the provider", () => {
     expect(resolvePreferredProviderForAuthChoice("qwen-portal")).toBe("qwen-portal");
+  });
+
+  it("maps aimlapi-api-key to the provider", () => {
+    expect(resolvePreferredProviderForAuthChoice("aimlapi-api-key")).toBe("aimlapi");
   });
 
   it("returns undefined for unknown choices", () => {

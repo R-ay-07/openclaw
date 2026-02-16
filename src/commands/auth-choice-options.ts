@@ -77,6 +77,12 @@ const AUTH_CHOICE_GROUP_DEFS: {
     choices: ["openrouter-api-key"],
   },
   {
+    value: "aimlapi",
+    label: "AI/ML API",
+    hint: "Supports 300+ models via 1 API key",
+    choices: ["aimlapi-api-key"],
+  },
+  {
     value: "qwen",
     label: "Qwen",
     hint: "OAuth",
@@ -193,6 +199,10 @@ const BASE_AUTH_CHOICE_OPTIONS: ReadonlyArray<AuthChoiceOption> = [
   {
     value: "ai-gateway-api-key",
     label: "Vercel AI Gateway API key",
+  },
+  {
+    value: "aimlapi-api-key",
+    label: "AI/ML API key",
   },
   {
     value: "cloudflare-ai-gateway-api-key",
