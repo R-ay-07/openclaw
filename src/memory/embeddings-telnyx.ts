@@ -10,11 +10,6 @@ export type TelnyxEmbeddingClient = {
 export const DEFAULT_TELNYX_EMBEDDING_MODEL = "thenlper/gte-large";
 const DEFAULT_TELNYX_BASE_URL = "https://api.telnyx.com/v2/ai/openai";
 
-export const TELNYX_MAX_INPUT_TOKENS: Record<string, number> = {
-  "thenlper/gte-large": 512,
-  "intfloat/multilingual-e5-large": 512,
-};
-
 export function normalizeTelnyxModel(model: string): string {
   const trimmed = model.trim();
   if (!trimmed) {
@@ -61,7 +56,8 @@ export async function createTelnyxEmbeddingProvider(
     provider: {
       id: "telnyx",
       model: client.model,
-      maxInputTokens: TELNYX_MAX_INPUT_TOKENS[client.model] ?? 512,
+      // maxInputTokens resolved from KNOWN_EMBEDDING_MAX_INPUT_TOKENS
+      // in embedding-model-limits.ts (single source of truth)
       embedQuery: async (text) => {
         const [vec] = await embed([text]);
         return vec ?? [];
