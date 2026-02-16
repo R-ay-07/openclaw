@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   HeartbeatSchema,
+  McpServersSchema,
   MemorySearchSchema,
   SandboxBrowserSchema,
   SandboxDockerSchema,
@@ -54,6 +55,7 @@ export const AgentDefaultsSchema = z
     envelopeElapsed: z.union([z.literal("on"), z.literal("off")]).optional(),
     contextTokens: z.number().int().positive().optional(),
     cliBackends: z.record(z.string(), CliBackendSchema).optional(),
+    mcpServers: McpServersSchema,
     memorySearch: MemorySearchSchema,
     contextPruning: z
       .object({
