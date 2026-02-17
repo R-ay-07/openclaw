@@ -13,12 +13,17 @@ vi.mock("../../auto-reply/dispatch.js", async (importOriginal) => {
 });
 
 import { createSignalEventHandler } from "./event-handler.js";
-import { renderSignalMentions } from "./mentions.js";
+import { renderSignalMentions, renderSignalMentionsWithShifts } from "./mentions.js";
 
 type GroupEventOpts = {
   message?: string;
   attachments?: unknown[];
   quoteText?: string;
+  textStyles?: Array<{
+    style?: string;
+    start?: number;
+    length?: number;
+  }> | null;
   mentions?: Array<{
     uuid?: string;
     number?: string;
@@ -39,6 +44,7 @@ function makeGroupEvent(opts: GroupEventOpts) {
           message: opts.message ?? "",
           attachments: opts.attachments ?? [],
           quote: opts.quoteText ? { text: opts.quoteText } : undefined,
+          textStyles: opts.textStyles ?? undefined,
           mentions: opts.mentions ?? undefined,
           groupInfo: { groupId: "g1", groupName: "Test Group" },
         },
@@ -158,6 +164,26 @@ describe("signal mention gating", () => {
     expect(capturedCtx).toBeTruthy();
   });
 
+  it("detects control commands even when text style markers wrap the command", async () => {
+    capturedCtx = undefined;
+    const handler = createSignalEventHandler(
+      createBaseSignalEventHandlerDeps({
+        cfg: {
+          messages: { inbound: { debounceMs: 0 }, groupChat: { mentionPatterns: ["@bot"] } },
+          channels: { signal: { groups: { "*": { requireMention: true } } } },
+        },
+      }),
+    );
+
+    await handler(
+      makeGroupEvent({
+        message: "/help",
+        textStyles: [{ style: "BOLD", start: 0, length: 5 }],
+      }),
+    );
+    expect(capturedCtx).toBeTruthy();
+  });
+
   it("hydrates mention placeholders before trimming so offsets stay aligned", async () => {
     capturedCtx = undefined;
     const handler = createSignalEventHandler(
@@ -246,5 +272,18 @@ describe("renderSignalMentions", () => {
     ]);
 
     expect(normalized).toBe("@valid hi");
+  });
+});
+
+describe("renderSignalMentionsWithShifts", () => {
+  it("returns shift metadata for downstream style-offset adjustment", () => {
+    const PLACEHOLDER = "\uFFFC";
+    const message = `${PLACEHOLDER} ping`;
+    const result = renderSignalMentionsWithShifts(message, [
+      { uuid: "abc-123", start: 0, length: 1 },
+    ]);
+
+    expect(result.text).toBe("@abc-123 ping");
+    expect(result.offsetShifts.size).toBe(1);
   });
 });
