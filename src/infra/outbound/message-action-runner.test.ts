@@ -592,6 +592,94 @@ describe("runMessageAction sandboxed media validation", () => {
       }),
     ).rejects.toThrow(/data:/i);
   });
+
+  // Regression tests for #17936: fail-closed when sandboxRoot is absent
+  it("rejects local absolute paths when sandboxRoot is absent", async () => {
+    await expect(
+      runMessageAction({
+        cfg: slackConfig,
+        action: "send",
+        params: {
+          channel: "slack",
+          target: "#C12345678",
+          media: "/etc/passwd",
+          message: "",
+        },
+        // No sandboxRoot — must fail-closed
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/sandboxRoot/i);
+  });
+
+  it("rejects file:// URLs when sandboxRoot is absent", async () => {
+    await expect(
+      runMessageAction({
+        cfg: slackConfig,
+        action: "send",
+        params: {
+          channel: "slack",
+          target: "#C12345678",
+          media: "file:///etc/passwd",
+          message: "",
+        },
+        // No sandboxRoot — must fail-closed
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/sandboxRoot/i);
+  });
+
+  it("rejects relative paths when sandboxRoot is absent", async () => {
+    await expect(
+      runMessageAction({
+        cfg: slackConfig,
+        action: "send",
+        params: {
+          channel: "slack",
+          target: "#C12345678",
+          media: "./secrets/token.txt",
+          message: "",
+        },
+        // No sandboxRoot — must fail-closed
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/sandboxRoot/i);
+  });
+
+  it("allows https URLs when sandboxRoot is absent", async () => {
+    const result = await runMessageAction({
+      cfg: slackConfig,
+      action: "send",
+      params: {
+        channel: "slack",
+        target: "#C12345678",
+        media: "https://example.com/image.png",
+        message: "",
+      },
+      // No sandboxRoot — https should still work
+      dryRun: true,
+    });
+
+    expect(result.kind).toBe("send");
+    expect(result.sendResult?.mediaUrl).toBe("https://example.com/image.png");
+  });
+
+  it("allows http URLs when sandboxRoot is absent", async () => {
+    const result = await runMessageAction({
+      cfg: slackConfig,
+      action: "send",
+      params: {
+        channel: "slack",
+        target: "#C12345678",
+        media: "http://example.com/image.png",
+        message: "",
+      },
+      // No sandboxRoot — http should still work
+      dryRun: true,
+    });
+
+    expect(result.kind).toBe("send");
+    expect(result.sendResult?.mediaUrl).toBe("http://example.com/image.png");
+  });
 });
 
 describe("runMessageAction media caption behavior", () => {
