@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscordExecApprovalConfig } from "../../config/types.discord.js";
-import { clearSessionStoreCacheForTest } from "../../config/sessions.js";
+import { clearSessionStoreCacheForTest } from "../../config/sessions/store.js";
 import {
   buildExecApprovalCustomId,
   extractDiscordChannelId,
@@ -25,6 +25,7 @@ const writeStore = (store: Record<string, unknown>) => {
 };
 
 beforeEach(() => {
+  clearSessionStoreCacheForTest();
   writeStore({});
 });
 
