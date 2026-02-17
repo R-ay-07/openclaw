@@ -113,6 +113,8 @@ export const AgentDefaultsSchema = z
           })
           .strict()
           .optional(),
+        customInstructions: z.string().optional(),
+        model: z.string().optional(),
       })
       .strict()
       .optional(),
