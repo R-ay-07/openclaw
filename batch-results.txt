@@ -1,0 +1,33 @@
+========================================
+Processing: fix/feishu-remove-contact-permission
+========================================
+FAIL: checkout failed for fix/feishu-remove-contact-permission
+========================================
+Processing: fix/13739-cron-skip-running-jobs
+========================================
+FAIL: checkout failed for fix/13739-cron-skip-running-jobs
+========================================
+Processing: feat/13755-customizable-announce-summary
+========================================
+FAIL: checkout failed for feat/13755-customizable-announce-summary
+========================================
+Processing: fix/13704-tool-use-result-mismatch
+========================================
+FAIL: checkout failed for fix/13704-tool-use-result-mismatch
+========================================
+Processing: fix/subagent-modelid-trim-crash
+========================================
+FAIL: rebase conflict for fix/subagent-modelid-trim-crash
+========================================
+Processing: feat/compaction-target-tokens
+========================================
+FAIL: rebase conflict for feat/compaction-target-tokens
+========================================
+Processing: fix/memory-bm25-fts-scoring
+========================================
+FAIL: rebase conflict for fix/memory-bm25-fts-scoring
+========================================
+Processing: fix/grok-web-search-output-text
+========================================
+Formatting files...
+oxfmt made changes, amending commit...
