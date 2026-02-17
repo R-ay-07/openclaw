@@ -315,7 +315,7 @@ function renderSessionDetailPanel(
             hasRange ? timeSeriesCursorStart : null,
             hasRange ? timeSeriesCursorEnd : null,
           )}
-          ${renderContextPanel(session.contextWeight, usage, contextExpanded, onToggleContextExpanded)}
+          ${renderContextPanel(session.contextWeight, usage, contextExpanded, onToggleContextExpanded, sessionLogs)}
         </div>
       </div>
     </div>
@@ -720,6 +720,7 @@ function renderContextPanel(
   usage: UsageSessionEntry["usage"],
   expanded: boolean,
   onToggleExpanded: () => void,
+  sessionLogs?: SessionLogEntry[] | null,
 ) {
   if (!contextWeight) {
     return html`
@@ -874,6 +875,57 @@ function renderContextPanel(
             : nothing
         }
       </div>
+      ${renderFilesReadCard(sessionLogs, expanded)}
+    </div>
+  `;
+}
+
+/** Extract file paths and read counts from session log entries. */
+function extractFilesRead(logs: SessionLogEntry[]): Array<[string, number]> {
+  const readFiles = new Map<string, number>();
+  for (const log of logs) {
+    const content = log.content || "";
+    for (const match of content.matchAll(/\[Tool:\s*read\s+([^\]\n]+)\]/gi)) {
+      const filePath = match[1].trim();
+      if (filePath) {
+        readFiles.set(filePath, (readFiles.get(filePath) || 0) + 1);
+      }
+    }
+  }
+  return [...readFiles.entries()].toSorted((a, b) => b[1] - a[1]);
+}
+
+/** Render a "Files Read" card from session logs. */
+function renderFilesReadCard(sessionLogs: SessionLogEntry[] | null | undefined, expanded: boolean) {
+  if (!sessionLogs || sessionLogs.length === 0) {
+    return nothing;
+  }
+
+  const sorted = extractFilesRead(sessionLogs);
+  if (sorted.length === 0) {
+    return nothing;
+  }
+  const defaultLimit = 4;
+  const visible = expanded ? sorted : sorted.slice(0, defaultLimit);
+  const more = sorted.length - visible.length;
+
+  return html`
+    <div class="context-breakdown-card">
+      <div class="context-breakdown-title">Files Read (${sorted.length})</div>
+      <div class="context-breakdown-list">
+        ${visible.map(([filePath, count]) => {
+          const parts = filePath.split("/");
+          const fileName = parts.pop() || filePath;
+          const dir = parts.length > 0 ? parts.slice(-2).join("/") : "";
+          return html`
+            <div class="context-breakdown-item">
+              <span class="mono" title="${filePath}">${fileName}${dir ? html`<span class="muted" style="font-size: 10px; margin-left: 4px">${dir}/</span>` : nothing}</span>
+              ${count > 1 ? html`<span class="muted">×${count}</span>` : nothing}
+            </div>
+          `;
+        })}
+      </div>
+      ${more > 0 ? html`<div class="context-breakdown-more">+${more} more</div>` : nothing}
     </div>
   `;
 }
@@ -1075,6 +1127,7 @@ export {
   renderContextPanel,
   renderEmptyDetailState,
   renderSessionDetailPanel,
+  extractFilesRead,
   renderSessionLogsCompact,
   renderSessionSummary,
   renderTimeSeriesCompact,

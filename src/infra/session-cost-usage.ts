@@ -872,7 +872,11 @@ export async function loadSessionLogs(params: {
             }
             if (b.type === "tool_use") {
               const name = typeof b.name === "string" ? b.name : "unknown";
-              return `[Tool: ${name}]`;
+              // Include file path for file-related tools (read, write, edit)
+              const input = b.input as Record<string, unknown> | undefined;
+              const filePath = input?.path ?? input?.file_path ?? input?.file;
+              const pathSuffix = typeof filePath === "string" ? ` ${filePath}` : "";
+              return `[Tool: ${name}${pathSuffix}]`;
             }
             if (b.type === "tool_result") {
               return `[Tool Result]`;
