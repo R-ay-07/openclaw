@@ -7,6 +7,7 @@ import type { MsgContext, TemplateContext } from "../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import type { TypingController } from "./typing.js";
+import { resolveAgentConfig } from "../../agents/agent-scope.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox.js";
 import { listChatCommands, shouldHandleTextCommands } from "../commands-registry.js";
 import { listSkillCommandsForWorkspace } from "../skill-commands.js";
@@ -374,6 +375,9 @@ export async function resolveReplyDirectives(params: {
   const modelState = await createModelSelectionState({
     cfg,
     agentCfg,
+    agentThinkingDefault: resolveAgentConfig(cfg, agentId)?.thinkingDefault as
+      | ThinkLevel
+      | undefined,
     sessionEntry,
     sessionStore,
     sessionKey,
